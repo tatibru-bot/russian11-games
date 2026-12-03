@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#18365f"><title>Тест дня · 11 «К»</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{color-scheme:light;font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;--bg:#f3f6fb;--ink:#213149;--blue:#255caa;--line:#dce4ef;--muted:#61738d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}
+.app{max-width:900px;min-height:100vh;margin:0 auto;padding:15px 14px 45px}
+.top{padding:24px 25px;border-radius:21px;background:linear-gradient(120deg,#193c71,#325daa);color:#fff;box-shadow:0 10px 22px #193c7122}
+h1{font-size:clamp(23px,4.5vw,35px);margin:0 0 7px}h2{font-size:clamp(20px,3vw,27px);margin:0 0 7px}
+.top small{opacity:.9;font-size:13px}.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.meta span{font-size:12px;background:#ffffff22;border:1px solid #ffffff33;padding:5px 9px;border-radius:15px}
+.tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:15px 0}
+button{font:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #8fb4ff;outline-offset:2px}
+.tab{border:1px solid var(--line);background:#fff;border-radius:11px;color:#254365;min-height:48px;font-size:12px;font-weight:760;padding:5px 3px}
+.tab.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+.panel{border:1px solid var(--line);background:#fff;border-radius:19px;padding:21px 22px;box-shadow:0 6px 18px #1b36520d}
+.eyebrow{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.09em;color:var(--blue);margin-bottom:8px}
+.lead{line-height:1.55;margin:14px 0 17px;font-weight:620}
+.sentence{line-height:1.55;border-bottom:1px solid #edf1f5;padding:8px 3px 9px 28px;font-size:15px;position:relative}
+.sentence b{position:absolute;left:1px;color:var(--blue)}
+.choices{padding-left:23px}.choices li{line-height:1.7;margin:6px 0}
+.answer-label{display:flex;align-items:center;flex-wrap:wrap;gap:11px;font-weight:680;margin:20px 0}
+.answer{font-size:17px;font-family:inherit;border:1.6px solid #a7bdd8;border-radius:10px;padding:9px 11px;max-width:100%;background:#fff;color:var(--ink)}
+.answers-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.word{display:flex;flex-wrap:wrap;align-items:center;border:1px solid #e0e6f0;background:#f8fafd;border-radius:12px;padding:11px;gap:3px;line-height:1.3;font-size:16px}
+.word input{width:44px;text-align:center;padding:7px 2px;font-weight:700}
+.controls{display:flex;gap:9px;justify-content:space-between;margin:16px 0;flex-wrap:wrap}
+.btn{border:1px solid #c7d6ea;background:white;border-radius:11px;color:#254365;padding:11px 16px;font-weight:770;min-height:43px}
+.btn.main{background:var(--blue);color:#fff;border-color:var(--blue)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.status{border-radius:13px;border:1px solid #d7e2f2;background:#edf4fd;padding:16px 17px;margin:14px 0;line-height:1.5;font-size:14px}
+.bad{background:#fff2f1;border-color:#f2ccc9;color:#8c332a}
+.hidden{display:none!important}.result{background:#fff;border:1px solid var(--line);border-radius:19px;padding:20px;margin-top:14px}
+.result h2{margin:0 0 12px}.review{padding:11px 0;border-top:1px solid #e8edf4;font-size:14px;line-height:1.55}
+.ok{color:#196b48;font-weight:800}.no{color:#a03c33;font-weight:800}
+footer{color:var(--muted);font-size:12px;line-height:1.5;margin:15px 4px}
+@media(max-width:630px){.app{padding:8px 8px 35px}.top{padding:20px 16px}.panel,.result{padding:18px 15px}.tabs{grid-template-columns:repeat(3,minmax(0,1fr))}.answers-grid{grid-template-columns:1fr}.tab{font-size:12px}.controls .btn{flex:1}}
+</style>
+</head><body><main class="app">
+<header class="top"><h1>🧩 Тест дня</h1><small>Будни Татьяны и 11 «К» · личная тренировка</small>
+<div class="meta"><span>5 разделов</span><span>10 орфографических слов</span><span>10 словарных слов</span></div></header>
+<div class="status" id="status" role="status">Проверяем доступ через Telegram…</div>
+<div id="active" class="hidden">
+<nav class="tabs" id="tabs" aria-label="Разделы"></nav>
+<div class="panel" id="task"></div>
+<div class="controls">
+<button class="btn" id="prev">← Назад</button><button class="btn" id="next">Дальше →</button>
+<button class="btn main" id="finish">Проверить всё</button>
+</div>
+<div id="review" class="result hidden"></div></div>
+<footer>Задания подбираются из изученных материалов. Ответы сохраняются в системе бота после передачи и подтверждения записи. При закрытии окна незавершённые ответы остаются на этом устройстве.</footer></main>
+<script>
+(()=>{'use strict';
+const $=id=>document.getElementById(id),tg=window.Telegram&&window.Telegram.WebApp;
+const sections=['text','norm','orth','punct','vocab'],titles=['Работа с текстом','Нормы','Орфография','Пунктуация','Словарные слова'];
+let data=null,answers={},pos=0,done=false,attemptId='',sentOnce=false;
+const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const storage=key=>'r11:daily:personal:'+key;
+const read=key=>{try{return JSON.parse(localStorage.getItem(storage(key))||'null')}catch(_){return null}};
+const write=(key,value)=>{try{localStorage.setItem(storage(key),JSON.stringify(value));return true}catch(_){return false}};
+const norm=s=>String(s||'').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/\s+/g,'').trim();
+const digits=s=>[...new Set((String(s||'').match(/\d+/g)||[]).join('').split(''))].sort().join('');
+function equal(q,ans){const v=[26,21,4].includes(q.number)?digits(ans):norm(ans);return(q.answers||[q.answer]).some(x=>v===([26,21,4].includes(q.number)?digits(x):norm(x)));}
+function say(msg,bad=false){$('status').textContent=msg;$('status').classList.toggle('bad',bad);$('status').classList.remove('hidden');}
+function save(){if(data&&!done)write(data.testId+':draft',{answers,at:new Date().toISOString()});}
+function recordInput(){
+ document.querySelectorAll('[data-answer]').forEach(input=>{answers[input.dataset.answer]=input.value;});
+ save();
+}
+function showSection(){
+ recordInput();
+ let section=sections[pos],list=data.items.filter(x=>x.section===section);
+ let html='<div class="eyebrow">Раздел '+(pos+1)+' из 5</div><h2>'+titles[pos]+'</h2>';
+ const lead=(section==='orth'||section==='vocab')?'Вставьте одну пропущенную букву в каждом слове.':'Запишите ответ к заданию.';
+ if(section==='orth'||section==='vocab'){
+  html+='<p class="lead">'+lead+'</p><div class="answers-grid">';
+  list.forEach(q=>{const parts=String(q.masked||'').split('..');
+    if(parts.length!==2)return;
+    html+='<label class="word"><span>'+e(parts[0])+'</span><input class="answer" maxlength="2" autocomplete="off" spellcheck="false" data-answer="'+e(q.id)+'" aria-label="Пропущенная буква" value="'+e(answers[q.id]||'')+'"><span>'+e(parts[1])+'</span></label>';
+  }); html+='</div>';
+ } else {
+  const q=list[0];if(!q){say('Нет заданий в разделе, обратитесь к учителю.',true);return;}
+  html+='<p class="lead">'+e(q.prompt||lead)+'</p>';
+  if(q.lines)html+='<div>'+q.lines.map(line=>'<div class="sentence"><b>'+e(line[0])+'.</b> '+e(line[1])+'</div>').join('')+'</div>';
+  if(q.choices)html+='<ol class="choices">'+q.choices.map(t=>'<li>'+e(t)+'</li>').join('')+'</ol>';
+  html+='<label class="answer-label">Твой ответ: <input class="answer" data-answer="'+e(q.id)+'" value="'+e(answers[q.id]||'')+'" autocomplete="off" spellcheck="false"></label>';
+ }
+ $('task').innerHTML=html;
+ $('tabs').innerHTML=sections.map((s,i)=>'<button class="tab '+(i===pos?'active':'')+'" data-tab="'+i+'">'+(i+1)+'. '+titles[i]+'</button>').join('');
+ $('prev').disabled=pos===0;
+ $('next').disabled=pos===4;
+ $('finish').textContent=done?'Показать результат':'Проверить всё';
+ $('task').querySelectorAll('input').forEach(input=>input.addEventListener('input',()=>{answers[input.dataset.answer]=input.value;save()}));
+}
+function restore(){
+ const old=read(data.testId+':draft')||read(data.testId+':final');
+ if(old&&old.answers&&typeof old.answers==='object')answers=old.answers;
+ const f=read(data.testId+':final');
+ if(f&&f.attemptId){done=true;attemptId=f.attemptId;sentOnce=!!f.sent;}
+}
+function load(){
+ if(tg){try{tg.ready();tg.expand()}catch(_){}}
+ const params=new URLSearchParams(location.search),url=params.get('api')||'';
+ if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/?]+\/exec$/.test(url)){say('Тест ещё не подключён к серверу школы. Открой его через кнопку бота.',true);return;}
+ if(!tg||!tg.initData){say('Для личного теста открой страницу через кнопку в @russian11_island_bot.',true);return;}
+ const cb='dailyCb'+Math.floor(Math.random()*1000000000);
+ const tag=document.createElement('script');
+ let responded=false;
+ window[cb]=function(result){responded=true;delete window[cb];tag.remove();
+  if(!result||!result.ok){say(result&&result.error||'Не удалось загрузить вариант.',true);return;}
+  if(!Array.isArray(result.items)||result.items.length!==23){say('Неполный тест: сообщи учителю.',true);return;}
+  data=result;restore();$('active').classList.remove('hidden');$('status').classList.add('hidden');showSection();
+  if(done)showReview();
+ };
+ tag.onerror=()=>{if(!responded)say('Ошибка соединения. Проверь интернет и открой тест заново.',true);};
+ tag.src=url+'?daily=1&action=issue&callback='+encodeURIComponent(cb)+'&initData='+encodeURIComponent(tg.initData);
+ document.head.appendChild(tag);
+}
+function showReview(){
+ recordInput();done=true;
+ const all=data.items;
+ let right=0,html='<h2>Результат проверки</h2>';
+ for(const [i,section] of sections.entries()){
+  const subset=all.filter(q=>q.section===section),n=subset.filter(q=>equal(q,answers[q.id])).length;right+=n;
+  html+='<div class="review"><strong>'+titles[i]+': <span class="'+(n===subset.length?'ok':'no')+'">'+n+' / '+subset.length+'</span></strong>';
+  subset.forEach(q=>{
+   if(!equal(q,answers[q.id]))html+='<div>✕ '+e(q.masked||q.id)+': <b>'+e(q.full||q.answer)+'</b></div>';
+  });
+  html+='</div>';
+ }
+ if(!attemptId)attemptId='daily-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
+ const state={answers,attemptId,sent:sentOnce,correct:right,total:all.length,at:new Date().toISOString()};
+ const isSaved=write(data.testId+':final',state);
+ html='<p><strong>Верно '+right+' из '+all.length+'.</strong> '+(isSaved?'Твой результат сохранён на устройстве.':'Не удалось сохранить локальную копию.')+'</p>'+html;
+ html+='<p><button class="btn main" id="sendResult">📩 '+(sentOnce?'Повторить отправку':'Сохранить результат в Telegram')+'</button></p>';
+ html+='<p style="font-size:13px;color:#61738d">После передачи бот должен подтвердить запись. Если сообщения нет, попробуй отправить тот же результат снова — ID попытки сохранён.</p>';
+ $('review').innerHTML=html;$('review').classList.remove('hidden');
+ $('review').querySelector('#sendResult').onclick=send;
+ $('review').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function send(){
+ if(!tg||typeof tg.sendData!=='function'||tg.platform==='unknown'||!tg.initData){
+  say('Отправка доступна только из личного чата Telegram-бота.',true);return;
+ }
+ if(tg.initDataUnsafe&&tg.initDataUnsafe.query_id){say('Этот способ открытия не поддерживает передачу. Запусти тест кнопкой из личного чата бота.',true);return;}
+ const payload={v:1,type:'daily_result',gameId:'DAILY_PERSONAL',testId:data.testId,attemptId,answers:data.items.map(q=>({id:q.id,value:String(answers[q.id]||'').slice(0,120)}))};
+ const message=JSON.stringify(payload);
+ if(new TextEncoder().encode(message).length>4096){say('Отчёт слишком длинный для Telegram. Обратись к учителю.',true);return;}
+ const f=read(data.testId+':final')||{};
+ f.sent=true;f.sentAt=new Date().toISOString();
+ write(data.testId+':final',f);sentOnce=true;
+ try{tg.sendData(message);say('Передано Telegram на обработку. Проверь подтверждение в чате бота.');}
+ catch(err){sentOnce=false;f.sent=false;write(data.testId+':final',f);say('Передача не удалась: '+String(err),true);}
+}
+$('prev').onclick=()=>{recordInput();pos=Math.max(pos-1,0);showSection()};
+$('next').onclick=()=>{recordInput();pos=Math.min(pos+1,4);showSection()};
+$('finish').onclick=()=>{showReview()};
+$('tabs').onclick=ev=>{const t=ev.target.closest('[data-tab]');if(t){recordInput();pos=+t.dataset.tab;showSection();}};
+load();
+})();
+</script></body></html>
