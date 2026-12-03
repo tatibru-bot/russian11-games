@@ -5,11 +5,14 @@
  */
 var DAILY_BANK_URL_='https://raw.githubusercontent.com/tatibru-bot/russian11-games/main/games/daily-personal/bank.json';
 var DAILY_ISSUES_='Персональные — выдачи', DAILY_ANSWERS_='Персональные — ответы';
-var DAILY_SHEET_ID_='13kcudUD6g9zHFIigT5NllxxeUUPZuDDZwFBXfGzOLoU';
 var DAILY_APP_='https://tatibru-bot.github.io/russian11-games/games/daily-personal/';
 
 function dailyProp_(key) { return PropertiesService.getScriptProperties().getProperty(key)||''; }
-function dailyBook_() { return SpreadsheetApp.openById(DAILY_SHEET_ID_); }
+function dailyBook_() {
+ var id=dailyProp_('DAILY_SHEET_ID')||(typeof E4_MAIN!=='undefined'?E4_MAIN:'');
+ if(!id)throw Error('Не определена основная таблица бота (E4_MAIN)');
+ return SpreadsheetApp.openById(id);
+}
 function dailyNow_() { return Utilities.formatDate(new Date(),'Europe/Moscow','yyyy-MM-dd'); }
 function dailyTime_(){return Utilities.formatDate(new Date(),'Europe/Moscow','dd.MM.yyyy HH:mm:ss');}
 function dailyToken_(){
