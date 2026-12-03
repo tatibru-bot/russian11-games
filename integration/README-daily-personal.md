@@ -18,7 +18,7 @@
 
 ## Шаг 1. Создать файл в редакторе Apps Script бота
 
-Открой таблицу: https://docs.google.com/spreadsheets/d/13kcudUD6g9zHFIigT5NllxxeUUPZuDDZwFBXfGzOLoU/edit
+Открой в Google Drive свою таблицу «Telegram — Будни Татьяны и 11 «К» — очередь публикаций».
 
 Расширения → Apps Script → + → Скрипт. Название нового файла: **DailyPersonal.gs**.
 Вставь туда целиком текст:
@@ -73,7 +73,7 @@ if(dailyHandleUpdate_(incoming)) return HtmlService.createHtmlOutput('OK');
 - QUIZ_WEBAPP_URL — адрес существующего веб-приложения /exec
 - QUIZ_WEBHOOK_KEY — существующая защита webhook
 
-Новые файлы используют уже существующие настройки. ID канала читается из прежней константы E4_CHANNEL, если она сохранена. Если названия изменены, используются резервные свойства DAILY_BOT_TOKEN, DAILY_EXEC_URL, DAILY_CHANNEL_ID.
+Новые файлы используют уже существующие настройки. ID основной таблицы читается из прежней константы E4_MAIN; ID канала — из E4_CHANNEL, если они сохранены. Если названия изменены, используются резервные свойства DAILY_BOT_TOKEN, DAILY_EXEC_URL, DAILY_CHANNEL_ID.
 
 В редакторе Apps Script выбери и запусти **dailyHealth_()**. В логах должны быть: лист выдач true; лист ответов true; 416 словоформ; токен и URL true; триггеров 0.
 
