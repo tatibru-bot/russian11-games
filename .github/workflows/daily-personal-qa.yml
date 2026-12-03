@@ -1,0 +1,23 @@
+name: Daily personal quiz QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'games/daily-personal/**'
+      - 'integration/DailyPersonal.gs'
+      - '.github/workflows/daily-personal-qa.yml'
+  pull_request:
+    paths:
+      - 'games/daily-personal/**'
+      - 'integration/DailyPersonal.gs'
+      - '.github/workflows/daily-personal-qa.yml'
+  workflow_dispatch:
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node games/daily-personal/qa.cjs
