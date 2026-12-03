@@ -85,7 +85,7 @@ const first=context.dailyIssue_(student,'2026-12-03');
 assert.equal(first.items.length,23);
 assert.equal(issueSheet.rows.length,23);
 const repeat=context.dailyIssue_(student,'2026-12-03');
-assert.deepEqual(repeat.items.map(x=>x.task.id),first.items.map(x=>x.task.id));
+assert.equal(repeat.items.map(x=>x.task.id).join('|'),first.items.map(x=>x.task.id).join('|'));
 assert.equal(issueSheet.rows.length,23,'no same-day duplicate issue');
 const a=first.items.map(x=>({id:x.task.id,value:String(x.task.answer)}));
 const sent={type:'daily_result',testId:first.testId,attemptId:'mock-attempt-123456',answers:a};
@@ -98,7 +98,7 @@ assert.equal(savedAgain.repeat,true);
 assert.equal(answerSheet.rows.length,23,'no duplicate result rows');
 const next=context.dailyIssue_(student,'2026-12-04');
 assert.equal(next.items.length,23);
-assert.notDeepEqual(next.items.map(x=>x.task.id),first.items.map(x=>x.task.id));
+assert.notEqual(next.items.map(x=>x.task.id).join('|'),first.items.map(x=>x.task.id).join('|'));
 assert.equal(issueSheet.rows.length,46);
 
 console.log('DAILY QA PASS '+JSON.stringify(Object.fromEntries(Object.entries(limit).map(([k])=>[k,bank.sections[k].length]))));
