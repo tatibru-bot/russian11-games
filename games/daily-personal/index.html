@@ -91,7 +91,10 @@ function showSection(){
  $('prev').disabled=pos===0;
  $('next').disabled=pos===4;
  $('finish').textContent=done?'Показать результат':'Проверить всё';
- $('task').querySelectorAll('input').forEach(input=>input.addEventListener('input',()=>{answers[input.dataset.answer]=input.value;save()}));
+ $('task').querySelectorAll('input').forEach(input=>{
+   if(done){input.disabled=true;return;}
+   input.addEventListener('input',()=>{answers[input.dataset.answer]=input.value;save()});
+ });
 }
 function restore(){
  const old=read(data.testId+':draft')||read(data.testId+':final');
@@ -103,7 +106,10 @@ function load(){
  if(tg){try{tg.ready();tg.expand()}catch(_){}}
  const params=new URLSearchParams(location.search),url=params.get('api')||'';
  if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/?]+\/exec$/.test(url)){say('Тест ещё не подключён к серверу школы. Открой его через кнопку бота.',true);return;}
- if(!tg||!tg.initData){say('Для личного теста открой страницу через кнопку в @russian11_island_bot.',true);return;}
+ const ticket=params.get('ticket')||'';
+ if(!/^[a-f0-9-]{36}$/i.test(ticket)||!tg||tg.platform==='unknown'){
+  say('Для личного теста открой страницу через кнопку в @russian11_island_bot.',true);return;
+ }
  const cb='dailyCb'+Math.floor(Math.random()*1000000000);
  const tag=document.createElement('script');
  let responded=false;
@@ -114,11 +120,11 @@ function load(){
   if(done)showReview();
  };
  tag.onerror=()=>{if(!responded)say('Ошибка соединения. Проверь интернет и открой тест заново.',true);};
- tag.src=url+'?daily=1&action=issue&callback='+encodeURIComponent(cb)+'&initData='+encodeURIComponent(tg.initData);
+ tag.src=url+'?daily=1&action=issue&callback='+encodeURIComponent(cb)+'&ticket='+encodeURIComponent(ticket);
  document.head.appendChild(tag);
 }
 function showReview(){
- recordInput();done=true;
+ recordInput();done=true;showSection();
  const all=data.items;
  let right=0,html='<h2>Результат проверки</h2>';
  for(const [i,section] of sections.entries()){
@@ -140,7 +146,7 @@ function showReview(){
  $('review').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function send(){
- if(!tg||typeof tg.sendData!=='function'||tg.platform==='unknown'||!tg.initData){
+ if(!tg||typeof tg.sendData!=='function'||tg.platform==='unknown'){
   say('Отправка доступна только из личного чата Telegram-бота.',true);return;
  }
  if(tg.initDataUnsafe&&tg.initDataUnsafe.query_id){say('Этот способ открытия не поддерживает передачу. Запусти тест кнопкой из личного чата бота.',true);return;}
