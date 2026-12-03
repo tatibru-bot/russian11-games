@@ -42,6 +42,12 @@ assert.equal(context.dailyDigits_('6,1,1'),'16');
 assert.equal(context.dailyEqual_({number:21,answer:'13'},'3 1'),true);
 assert.equal(context.dailyEqual_({number:7,answer:'звучный'},'ЗВУЧНЫЙ'),true);
 assert.equal(context.dailyEqual_({number:12,answer:'ю'},'я'),false);
+assert.equal(context.dailyEqual_({number:26,answer:'16',answerLists:[[16]]},'16'),true);
+assert.equal(context.dailyEqual_({number:26,answer:'16',answerLists:[[16]]},'1,6'),false,'16 is not 1 and 6');
+assert.equal(context.dailyEqual_({number:21,answer:'13',answerLists:[[1,3]]},'3,1'),true);
+assert.equal(context.dailyEqual_({number:21,answer:'13',answerLists:[[1,3]]},'31'),true);
+assert.equal(context.dailyEqual_({number:21,answer:'13',answerLists:[[1,3]]},'13'),true);
+
 const fake=[{id:'A',tags:['rule']},{id:'B',tags:['rule']},{id:'C',tags:['rule']}];
 const ranked=context.dailyChoose_(fake,1,{A:'2026-11-11'},{},'x');
 assert.notEqual(ranked[0].id,'A','must prefer unseen tasks');
