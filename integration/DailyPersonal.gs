@@ -13,8 +13,8 @@ function dailyBook_() { return SpreadsheetApp.openById(DAILY_SHEET_ID_); }
 function dailyNow_() { return Utilities.formatDate(new Date(),'Europe/Moscow','yyyy-MM-dd'); }
 function dailyTime_(){return Utilities.formatDate(new Date(),'Europe/Moscow','dd.MM.yyyy HH:mm:ss');}
 function dailyToken_(){
- var token=dailyProp_('DAILY_BOT_TOKEN');
- if(!/^\d{7,}:[\w-]{25,}$/.test(token)) throw Error('Не задан Script Property DAILY_BOT_TOKEN');
+ var token=dailyProp_('TELEGRAM_BOT_TOKEN')||dailyProp_('DAILY_BOT_TOKEN');
+ if(!/^\d{7,}:[\w-]{25,}$/.test(token)) throw Error('Не задан Script Property TELEGRAM_BOT_TOKEN');
  return token;
 }
 function dailyBank_(){
@@ -240,9 +240,9 @@ function dailyApi_(method,args){
  if(r.getResponseCode()!==200)throw Error('Telegram '+method+' HTTP '+r.getResponseCode()+': '+r.getContentText().slice(0,150));
 }
 function dailyWebUrl_(){
- var endpoint=dailyProp_('DAILY_EXEC_URL');
+ var endpoint=dailyProp_('DAILY_EXEC_URL')||dailyProp_('QUIZ_WEBAPP_URL');
  if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(endpoint))
-   throw Error('В Script Properties установи DAILY_EXEC_URL: рабочий URL /exec');
+   throw Error('Не найден QUIZ_WEBAPP_URL (или DAILY_EXEC_URL) для работающего Apps Script');
  return DAILY_APP_+'?api='+encodeURIComponent(endpoint);
 }
 function dailyShowButton_(chatId,userId){
@@ -310,7 +310,7 @@ function dailyHandleUpdate_(update){
  return false;
 }
 function dailyChannelPost_(){
- var channel=dailyProp_('DAILY_CHANNEL_ID');
+ var channel=dailyProp_('DAILY_CHANNEL_ID')||(typeof E4_CHANNEL!=='undefined'?E4_CHANNEL:'');
  if(!channel)throw Error('Установи DAILY_CHANNEL_ID в Script Properties');
  dailyApi_('sendMessage',{chat_id:channel,text:'🧩 Тест дня — 11 «К»\nСегодня у каждого свой вариант по прежним ошибкам: текст, нормы, орфография, пунктуация и 10 словарных слов.',
   reply_markup:{inline_keyboard:[[{text:'Открыть мой тест',url:'https://t.me/russian11_island_bot?start=daily'}]]}});
@@ -331,7 +331,7 @@ function dailyHealth_(){
  console.log('Лист выдач: '+Boolean(book.getSheetByName(DAILY_ISSUES_)));
  console.log('Лист ответов: '+Boolean(book.getSheetByName(DAILY_ANSWERS_)));
  console.log('Банк: '+dailyBank_().sections.orth.length+' орфографических словоформ');
- console.log('Настроен Telegram-токен: '+Boolean(dailyProp_('DAILY_BOT_TOKEN')));
- console.log('Настроен URL Web App: '+Boolean(dailyProp_('DAILY_EXEC_URL')));
+ console.log('Настроен Telegram-токен: '+Boolean(dailyProp_('TELEGRAM_BOT_TOKEN')||dailyProp_('DAILY_BOT_TOKEN')));
+ console.log('Настроен URL Web App: '+Boolean(dailyProp_('QUIZ_WEBAPP_URL')||dailyProp_('DAILY_EXEC_URL')));
  console.log('Триггеры рассылки: '+ScriptApp.getProjectTriggers().filter(function(t){return t.getHandlerFunction()==='dailyChannelPost_';}).length);
 }
