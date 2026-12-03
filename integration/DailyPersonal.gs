@@ -255,6 +255,92 @@ function dailyShowButton_(chatId,userId){
  dailyApi_('sendMessage',{chat_id:chatId,text:'🧩 Твой личный тест дня: 5 разделов по результатам предыдущих работ. Открой кнопку ниже. Не пересылай личную ссылку другим.',
    reply_markup:{keyboard:[[{text:'🧩 Открыть тест дня',web_app:{url:dailyWebUrl_()+'&ticket='+ticket}}]],resize_keyboard:true,one_time_keyboard:true}});
 }
+
+/** Каждый раздел даёт до одного балла: максимальный результат за день 5. */
+function dailyGrade5_(rows){
+ var expected={text:1,norm:1,orth:10,punct:1,vocab:10},counts={},right={};
+ Object.keys(expected).forEach(function(k){counts[k]=0;right[k]=0;});
+ rows.forEach(function(r){
+   var section=String(r[4]||''),ok=Number(r[8]);
+   if(!(section in expected))return;
+   counts[section]++;
+   if(ok===1)right[section]++;
+ });
+ if(!Object.keys(expected).every(function(k){return counts[k]===expected[k];}))return null;
+ var score=Object.keys(expected).reduce(function(sum,k){return sum+right[k]/expected[k];},0);
+ return Math.round(score*10)/10;
+}
+function dailyScoreText_(score){
+ return (Math.round(score*10)/10).toFixed(1).replace('.',',').replace(/,0$/,'');
+}
+/**
+ * 23 ответа на каждый законченный вариант. Для одного календарного дня
+ * учитываем лучший завершённый подход, но только один тест в счётчике.
+ */
+function dailyJournalAggregate_(rows){
+ var attempts={};
+ rows.forEach(function(r){
+   var uid=String(r[1]||''),test=String(r[2]||''),attempt=String(r[3]||'');
+   if(!/^\d{5,15}$/.test(uid)||!/^D\d{8}-\d{5,15}$/.test(test)||!attempt)return;
+   if(test.split('-')[1]!==uid)return;
+   var key=uid+'|'+test+'|'+attempt;
+   (attempts[key]||(attempts[key]=[])).push(r);
+ });
+ var byDay={};
+ Object.keys(attempts).forEach(function(key){
+   var parts=key.split('|'),uid=parts[0],test=parts[1],records=attempts[key];
+   var unique={};records.forEach(function(r){unique[String(r[5])]=true;});
+   if(Object.keys(unique).length!==23||records.length!==23)return;
+   var score=dailyGrade5_(records);
+   if(score===null)return;
+   var k=uid+'|'+test;
+   if(!byDay[k]||score>byDay[k].score)byDay[k]={uid:uid,score:score};
+ });
+ var result={};
+ Object.keys(byDay).forEach(function(k){
+   var value=byDay[k],state=result[value.uid]||(result[value.uid]={sum:0,count:0});
+   state.sum+=value.score;
+   state.count++;
+ });
+ return result;
+}
+function dailyJournalId_(){return dailyProp_('DAILY_JOURNAL_ID');}
+/**
+ * Меняем исключительно V27:V39 листа 'Русский язык ' Журнала 11К.
+ * Никаких изменений в остальных предметах, вкладках и оценках.
+ */
+function dailySyncJournal_(){
+ var id=dailyJournalId_();
+ if(!id)throw Error('Сначала добавь в Script Properties DAILY_JOURNAL_ID');
+ var lock=LockService.getScriptLock();
+ if(!lock.tryLock(1000))throw Error('Синхронизация журнала занята');
+ try{
+   var journal=SpreadsheetApp.openById(id).getSheetByName('Русский язык ');
+   if(!journal)throw Error('Не найден лист «Русский язык » с пробелом в конце');
+   if(String(journal.getRange('V26').getDisplayValue())!=='Ежедневные тесты на ошибки')
+     throw Error('Неверный заголовок V26: журнал не изменён');
+   var byName={};
+   dailyStudents_().filter(function(r){
+     return r[5]==='Активен'&&Number(r[0])>=1&&Number(r[0])<=13;
+   }).forEach(function(r){byName[dailyFold_(r[1])]=String(r[3]);});
+   var s=dailyBook_().getSheetByName(DAILY_ANSWERS_);
+   if(!s)throw Error('Не найден лист персональных ответов');
+   var rows=s.getLastRow()>1?s.getRange(2,1,s.getLastRow()-1,14).getDisplayValues():[];
+   var summary=dailyJournalAggregate_(rows),names=journal.getRange('A27:A39').getDisplayValues();
+   var vals=names.map(function(row){
+     var uid=byName[dailyFold_(row[0])];
+     if(!uid)throw Error('Неизвестный ученик в строке журнала: '+String(row[0]));
+     var stats=summary[uid];
+     return [stats?dailyScoreText_(stats.sum/stats.count)+' ('+stats.count+')':'—'];
+   });
+   var area=journal.getRange('V27:V39'),old=area.getDisplayValues();
+   var changed=vals.some(function(row,i){return row[0]!==String(old[i][0]||'');});
+   if(changed){area.setValues(vals);SpreadsheetApp.flush();}
+   console.log('DAILY_JOURNAL synced changed='+changed);
+   return {changed:changed,rows:vals};
+ }finally{lock.releaseLock();}
+}
+
 function dailySubmit_(message,p){
  var student=dailyStudent_(message.from.id);
  if(!/^D\d{8}-\d{5,15}$/.test(String(p.testId||'')))throw Error('Неверный ID теста');
@@ -276,7 +362,7 @@ function dailySubmit_(message,p){
    if(!anyFilled)throw Error('Нет ответов');
    var bank=dailyBank_(),index=dailyIndex_(bank),sheetRows=sheet.getLastRow()>1?sheet.getRange(2,1,sheet.getLastRow()-1,14).getDisplayValues():[];
    var dup=sheetRows.filter(function(r){return String(r[1])===student.id&&String(r[2])===p.testId&&String(r[3])===p.attemptId;});
-   if(dup.length)return {repeat:true,correct:dup.reduce(function(s,r){return s+Number(r[8]||0)},0),total:dup.length};
+   if(dup.length)return {repeat:true,correct:dup.reduce(function(s,r){return s+Number(r[8]||0)},0),total:dup.length,grade5:dailyGrade5_(dup)};
    var asked=rows.map(function(r){return {section:r[4],id:r[6],q:index[r[6]]};});
    if(asked.some(function(x){return !x.q}))throw Error('Задание отсутствует в актуальной базе');
    var now=dailyTime_(),correct=0;
@@ -289,7 +375,7 @@ function dailySubmit_(message,p){
    if(sheet.getLastRow()+writes.length>sheet.getMaxRows())throw Error('Закончились строки листа ответов');
    sheet.getRange(sheet.getLastRow()+1,1,writes.length,14).setValues(writes);
    SpreadsheetApp.flush();
-   return {repeat:false,correct:correct,total:asked.length};
+   return {repeat:false,correct:correct,total:asked.length,grade5:dailyGrade5_(writes)};
  }finally{lock.releaseLock();}
 }
 /**
@@ -302,9 +388,16 @@ function dailyHandleUpdate_(update){
  if(m.web_app_data&&m.web_app_data.data){
    var p;try{p=JSON.parse(m.web_app_data.data)}catch(_){return false;}
    if(!p||p.type!=='daily_result')return false;
-   var summary=dailySubmit_(m,p);
-   dailyApi_('sendMessage',{chat_id:m.chat.id,text:'🧩 Тест сохранён: '+summary.correct+' / '+summary.total+
-    (summary.repeat?' (эта попытка уже была записана)':'')+'. Результаты по разделам доступны учителю.'});
+   var summary=dailySubmit_(m,p),journalStatus='';
+   try{dailySyncJournal_();journalStatus=' Журнал обновлён.';}
+   catch(journalErr){
+     console.error('DAILY_JOURNAL_PENDING '+String(journalErr));
+     journalStatus=' Ответы сохранены в боте; журнал ожидает синхронизации.';
+   }
+   dailyApi_('sendMessage',{chat_id:m.chat.id,text:
+     '🧩 Тест сохранён: '+summary.correct+' / '+summary.total+
+     '. Балл из 5: '+dailyScoreText_(summary.grade5)+
+     (summary.repeat?' (та же попытка)':'')+'.'+journalStatus});
    return true;
  }
  if(m.chat&&m.chat.type==='private'&&/^\/(?:daily(?:@\w+)?|start(?:@\w+)?\s+daily)\s*$/i.test(String(m.text||''))){
@@ -322,11 +415,14 @@ function dailyInstallSchedule_(){
  var name='dailyChannelPost_';
  if(ScriptApp.getProjectTriggers().some(function(t){return t.getHandlerFunction()===name;}))
    throw Error('Триггер уже существует');
+ if(!dailyJournalId_())throw Error('Укажи DAILY_JOURNAL_ID до включения расписания');
  ScriptApp.newTrigger(name).timeBased().atHour(18).nearMinute(0).everyDays(1).inTimezone('Europe/Moscow').create();
- console.log('Приглашение в канал: ежедневно около 18:00 МСК');
+ if(!ScriptApp.getProjectTriggers().some(function(t){return t.getHandlerFunction()==='dailySyncJournal_';}))
+   ScriptApp.newTrigger('dailySyncJournal_').timeBased().everyHours(3).create();
+ console.log('Приглашение ежедневно около 18:00 МСК, плюс повторная синхронизация журнала.');
 }
 function dailyRemoveSchedule_(){
- ScriptApp.getProjectTriggers().filter(function(t){return t.getHandlerFunction()==='dailyChannelPost_';})
+ ScriptApp.getProjectTriggers().filter(function(t){return ['dailyChannelPost_','dailySyncJournal_'].indexOf(t.getHandlerFunction())>=0;})
  .forEach(function(t){ScriptApp.deleteTrigger(t);});
 }
 function dailyHealth_(){
@@ -336,5 +432,7 @@ function dailyHealth_(){
  console.log('Банк: '+dailyBank_().sections.orth.length+' орфографических словоформ');
  console.log('Настроен Telegram-токен: '+Boolean(dailyProp_('TELEGRAM_BOT_TOKEN')||dailyProp_('DAILY_BOT_TOKEN')));
  console.log('Настроен URL Web App: '+Boolean(dailyProp_('QUIZ_WEBAPP_URL')||dailyProp_('DAILY_EXEC_URL')));
+ console.log('Настроен журнал: '+Boolean(dailyJournalId_()));
  console.log('Триггеры рассылки: '+ScriptApp.getProjectTriggers().filter(function(t){return t.getHandlerFunction()==='dailyChannelPost_';}).length);
+ console.log('Триггеры синхронизации журнала: '+ScriptApp.getProjectTriggers().filter(function(t){return t.getHandlerFunction()==='dailySyncJournal_';}).length);
 }
