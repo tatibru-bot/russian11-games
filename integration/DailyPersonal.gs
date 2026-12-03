@@ -40,9 +40,35 @@ function dailyFold_(s){
 }
 function dailyKey_(s){return String(s||'').toLowerCase().replace(/ё/g,'е').replace(/\s+/g,'').trim();}
 function dailyDigits_(s){return Array.from(new Set((String(s||'').match(/\d+/g)||[]).join('').split(''))).sort().join('');}
+function dailySentenceAnswer_(q,answer){
+ var text=String(answer||'').trim();
+ if(!/^\d+(?:[,;\s]+\d+)*$/.test(text))return false;
+ var lists=q.answerLists||[];
+ if(!lists.length)return dailyDigits_(text)===dailyDigits_(q.answer);
+ return lists.some(function(nums){
+   var correct=nums.map(Number);
+   if(/[,;\s]/.test(text)){
+     var provided=text.split(/[,;\s]+/).filter(Boolean).map(Number);
+     return provided.length===correct.length&&
+       provided.slice().sort(function(a,b){return a-b;}).join(',')===
+       correct.slice().sort(function(a,b){return a-b;}).join(',');
+   }
+   // Слитная запись допускается, но № 16 не равен номерам № 1 и № 6.
+   function recurse(rest,left){
+     if(!left.length)return rest==='';
+     return left.some(function(n,i){
+       var token=String(n);
+       return rest.indexOf(token)===0&&recurse(rest.slice(token.length),
+         left.filter(function(_,j){return j!==i;}));
+     });
+   }
+   return recurse(text,correct);
+ });
+}
 function dailyEqual_(q,answer){
- var actual=(q.number===26||q.number===21||q.number===4)?dailyDigits_(answer):dailyKey_(answer);
- var expect=(q.answers||[q.answer]).map(function(x){return (q.number===26||q.number===21||q.number===4)?dailyDigits_(x):dailyKey_(x);});
+ if(q.number===26||q.number===21)return dailySentenceAnswer_(q,answer);
+ var actual=q.number===4?dailyDigits_(answer):dailyKey_(answer);
+ var expect=(q.answers||[q.answer]).map(function(x){return q.number===4?dailyDigits_(x):dailyKey_(x);});
  return expect.some(function(x){return x===actual;});
 }
 function dailyStudents_(){
@@ -184,8 +210,8 @@ function dailyBrowserItems_(seq){
    var q=x.task;
    // Убираем происхождение, причину выбора, имя ребёнка, историю ошибок.
    return {id:q.id,section:x.section,number:q.number,prompt:q.prompt||'Вставь пропущенную букву.',
-      lines:q.lines||null,choices:q.choices||null,masked:q.masked||null,
-      answer:q.answer,answers:q.answers||null,explanation:q.explanation||null};
+      lines:q.lines||null,choices:q.choices||null,masked:q.masked||null,full:q.full||null,
+      answer:q.answer,answers:q.answers||null,answerLists:q.answerLists||null,explanation:q.explanation||null};
  });
 }
 function dailyJsonp_(cb,data){
