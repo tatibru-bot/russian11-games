@@ -436,3 +436,10 @@ function dailyHealth_(){
  console.log('Триггеры рассылки: '+ScriptApp.getProjectTriggers().filter(function(t){return t.getHandlerFunction()==='dailyChannelPost_';}).length);
  console.log('Триггеры синхронизации журнала: '+ScriptApp.getProjectTriggers().filter(function(t){return t.getHandlerFunction()==='dailySyncJournal_';}).length);
 }
+
+/* PUBLIC entry points for Apps Script editor. Functions ending '_' are hidden. */
+function dailyHealthCheck(){ return dailyHealth_(); }
+function dailyJournalSync(){ return dailySyncJournal_(); }
+function dailyPostInvite(){ return dailyChannelPost_(); }
+function dailyInstall(){ return dailyInstallSchedule_(); }
+function dailyPause(){ return dailyRemoveSchedule_(); }
