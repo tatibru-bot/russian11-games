@@ -54,4 +54,51 @@ assert.notEqual(ranked[0].id,'A','must prefer unseen tasks');
 const chosen=context.dailyChoose_(bank.sections.orth,10,{},{},'demo',{});
 assert.equal(chosen.length,10,'10 spelling words');
 assert.equal(new Set(chosen.map(q=>q.tags?.[1]||q.rule)).size,10,'10 different spelling rules');
+
+/* Simulated Google Sheets integration: 23 issued tasks, stable same-day ID, no duplicates. */
+function mockSheet(){
+ const rows=[];
+ return {
+   rows,
+   getLastRow:()=>rows.length+1,
+   getMaxRows:()=>15000,
+   getRange:(r,c,h,w)=>({
+     getDisplayValues:()=>rows.slice(r-2,r-2+h).map(x=>x.slice(0,w).map(String)),
+     setValues:(data)=>{assert.equal(r,rows.length+2);data.forEach(x=>rows.push(x));}
+   })
+ };
+}
+const issueSheet=mockSheet(),answerSheet=mockSheet();
+const workbook={
+ getSheetByName:(name)=>name==='Персональные — выдачи'?issueSheet:
+                     name==='Персональные — ответы'?answerSheet:null
+};
+context.dailyBook_=()=>workbook;
+context.dailyBank_=()=>bank;
+context.dailyErrorWeights_=()=>({'личные местоимения':2,'безударные окончания глаголов':4});
+context.dailyTime_=()=>('03.12.2026 20:00:00');
+context.dailyStudent_=(id)=>({id:String(id),name:'QA Student'});
+context.LockService={getScriptLock:()=>({tryLock:()=>true,releaseLock:()=>true})};
+context.SpreadsheetApp={flush:()=>true};
+const student={id:'123456789',name:'QA Student'};
+const first=context.dailyIssue_(student,'2026-12-03');
+assert.equal(first.items.length,23);
+assert.equal(issueSheet.rows.length,23);
+const repeat=context.dailyIssue_(student,'2026-12-03');
+assert.deepEqual(repeat.items.map(x=>x.task.id),first.items.map(x=>x.task.id));
+assert.equal(issueSheet.rows.length,23,'no same-day duplicate issue');
+const a=first.items.map(x=>({id:x.task.id,value:String(x.task.answer)}));
+const sent={type:'daily_result',testId:first.testId,attemptId:'mock-attempt-123456',answers:a};
+const msg={from:{id:student.id},chat:{id:student.id}};
+const saved=context.dailySubmit_(msg,sent);
+assert.equal(saved.total,23);assert.equal(saved.correct,23);
+assert.equal(answerSheet.rows.length,23);
+const savedAgain=context.dailySubmit_(msg,sent);
+assert.equal(savedAgain.repeat,true);
+assert.equal(answerSheet.rows.length,23,'no duplicate result rows');
+const next=context.dailyIssue_(student,'2026-12-04');
+assert.equal(next.items.length,23);
+assert.notDeepEqual(next.items.map(x=>x.task.id),first.items.map(x=>x.task.id));
+assert.equal(issueSheet.rows.length,46);
+
 console.log('DAILY QA PASS '+JSON.stringify(Object.fromEntries(Object.entries(limit).map(([k])=>[k,bank.sections[k].length]))));
