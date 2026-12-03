@@ -61,7 +61,29 @@ const read=key=>{try{return JSON.parse(localStorage.getItem(storage(key))||'null
 const write=(key,value)=>{try{localStorage.setItem(storage(key),JSON.stringify(value));return true}catch(_){return false}};
 const norm=s=>String(s||'').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/\s+/g,'').trim();
 const digits=s=>[...new Set((String(s||'').match(/\d+/g)||[]).join('').split(''))].sort().join('');
-function equal(q,ans){const v=[26,21,4].includes(q.number)?digits(ans):norm(ans);return(q.answers||[q.answer]).some(x=>v===([26,21,4].includes(q.number)?digits(x):norm(x)));}
+function sentenceEqual(q,ans){
+ const input=String(ans||'').trim();
+ if(!/^\d+(?:[,;\s]+\d+)*$/.test(input))return false;
+ const lists=q.answerLists||[];
+ if(!lists.length)return digits(input)===digits(q.answer);
+ return lists.some(nums=>{
+   const a=nums.map(Number);
+   if(/[,;\s]/.test(input)){
+     const b=input.split(/[,;\s]+/).map(Number);
+     return b.length===a.length&&b.sort((x,y)=>x-y).join(',')===a.slice().sort((x,y)=>x-y).join(',');
+   }
+   function walk(rest,available){
+     if(!available.length)return rest==='';
+     return available.some((n,i)=>rest.startsWith(String(n))&&walk(rest.slice(String(n).length),available.filter((_,j)=>j!==i)));
+   }
+   return walk(input,a);
+ });
+}
+function equal(q,ans){
+ if(q.number===26||q.number===21)return sentenceEqual(q,ans);
+ const v=q.number===4?digits(ans):norm(ans);
+ return (q.answers||[q.answer]).some(x=>v===(q.number===4?digits(x):norm(x)));
+}
 function say(msg,bad=false){$('status').textContent=msg;$('status').classList.toggle('bad',bad);$('status').classList.remove('hidden');}
 function save(){if(data&&!done)write(data.testId+':draft',{answers,at:new Date().toISOString()});}
 function recordInput(){
@@ -131,7 +153,7 @@ function showReview(){
   const subset=all.filter(q=>q.section===section),n=subset.filter(q=>equal(q,answers[q.id])).length;right+=n;
   html+='<div class="review"><strong>'+titles[i]+': <span class="'+(n===subset.length?'ok':'no')+'">'+n+' / '+subset.length+'</span></strong>';
   subset.forEach(q=>{
-   if(!equal(q,answers[q.id]))html+='<div>✕ '+e(q.masked||q.id)+': <b>'+e(q.full||q.answer)+'</b></div>';
+   if(!equal(q,answers[q.id]))html+='<div>✕ '+e(q.masked||('Задание № '+q.number))+': <b>'+e(q.full||q.answer)+'</b></div>';
   });
   html+='</div>';
  }
