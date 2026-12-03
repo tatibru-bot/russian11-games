@@ -1,0 +1,316 @@
+/**
+ * 11К — личный ежедневный тест. НЕТ собственного doPost/doGet:
+ * подключение к существующему QuizBot.gs описано в README-daily-personal.md.
+ * Публичный репозиторий содержит только банк заданий, НЕ содержит личных ответов.
+ */
+var DAILY_BANK_URL_='https://raw.githubusercontent.com/tatibru-bot/russian11-games/main/games/daily-personal/bank.json';
+var DAILY_ISSUES_='Персональные — выдачи', DAILY_ANSWERS_='Персональные — ответы';
+var DAILY_SHEET_ID_='13kcudUD6g9zHFIigT5NllxxeUUPZuDDZwFBXfGzOLoU';
+var DAILY_APP_='https://tatibru-bot.github.io/russian11-games/games/daily-personal/';
+
+function dailyProp_(key) { return PropertiesService.getScriptProperties().getProperty(key)||''; }
+function dailyBook_() { return SpreadsheetApp.openById(DAILY_SHEET_ID_); }
+function dailyNow_() { return Utilities.formatDate(new Date(),'Europe/Moscow','yyyy-MM-dd'); }
+function dailyTime_(){return Utilities.formatDate(new Date(),'Europe/Moscow','dd.MM.yyyy HH:mm:ss');}
+function dailyToken_(){
+ var token=dailyProp_('DAILY_BOT_TOKEN');
+ if(!/^\d{7,}:[\w-]{25,}$/.test(token)) throw Error('Не задан Script Property DAILY_BOT_TOKEN');
+ return token;
+}
+function dailyBank_(){
+ var r=UrlFetchApp.fetch(DAILY_BANK_URL_,{muteHttpExceptions:true});
+ if(r.getResponseCode()!==200)throw Error('Банк недоступен: HTTP '+r.getResponseCode());
+ var bank=JSON.parse(r.getContentText('UTF-8'));
+ if(bank.schema!==1||!bank.sections||!bank.sections.orth)throw Error('Неверная версия банка');
+ return bank;
+}
+function dailyIndex_(bank){
+ var map={};
+ Object.keys(bank.sections).forEach(function(section){
+   bank.sections[section].forEach(function(q){if(map[q.id])throw Error('Повтор ID банка: '+q.id);map[q.id]=q;});
+ });
+ return map;
+}
+function dailySafeString_(s,n){
+ s=String(s===undefined||s===null?'':s).trim();
+ return s.length>(n||150)?s.substring(0,n||150):s;
+}
+function dailyFold_(s){
+ return String(s||'').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
+}
+function dailyKey_(s){return String(s||'').toLowerCase().replace(/ё/g,'е').replace(/\s+/g,'').trim();}
+function dailyDigits_(s){return Array.from(new Set((String(s||'').match(/\d+/g)||[]).join('').split(''))).sort().join('');}
+function dailyEqual_(q,answer){
+ var actual=(q.number===26||q.number===21||q.number===4)?dailyDigits_(answer):dailyKey_(answer);
+ var expect=(q.answers||[q.answer]).map(function(x){return (q.number===26||q.number===21||q.number===4)?dailyDigits_(x):dailyKey_(x);});
+ return expect.some(function(x){return x===actual;});
+}
+function dailyStudents_(){
+ var s=dailyBook_().getSheetByName('Ученики');
+ if(!s)throw Error('Не найден лист Ученики');
+ return s.getRange(2,1,Math.max(1,s.getLastRow()-1),7).getDisplayValues();
+}
+function dailyStudent_(userId){
+ var row=dailyStudents_().find(function(r){
+   return String(r[3])===String(userId)&&r[5]==='Активен'&&Number(r[0])>=1&&Number(r[0])<=13;
+ });
+ if(!row)throw Error('Личный тест доступен зарегистрированным ученикам 11К');
+ return {id:String(userId),name:row[1]};
+}
+function dailyVerifiedInit_(initData){
+ var parts=String(initData||'').split('&').filter(Boolean),p={};
+ parts.forEach(function(part){
+   var i=part.indexOf('='),k=decodeURIComponent((i<0?part:part.slice(0,i)).replace(/\+/g,' '));
+   var v=decodeURIComponent((i<0?'':part.slice(i+1)).replace(/\+/g,' '));p[k]=v;
+ });
+ if(!/^[a-f0-9]{64}$/i.test(p.hash||''))throw Error('Нет Telegram-подписи');
+ var hash=p.hash;delete p.hash;
+ var t=Number(p.auth_date),now=Math.floor(Date.now()/1000);
+ if(!t||t>now+60||now-t>3600)throw Error('Срок Telegram-подписи истёк — открой тест из бота снова');
+ var message=Object.keys(p).sort().map(function(k){return k+'='+p[k];}).join('\n');
+ var secret=Utilities.computeHmacSha256Signature(dailyToken_(),'WebAppData');
+ var signature=Utilities.computeHmacSha256Signature(message,secret).map(function(b){
+   return ('0'+(b&255).toString(16)).slice(-2);
+ }).join('');
+ var mismatch=0;for(var i=0;i<64;i++)mismatch|=signature.charCodeAt(i)^hash.toLowerCase().charCodeAt(i);
+ if(mismatch)throw Error('Неверная Telegram-подпись');
+ var user=JSON.parse(p.user||'null');
+ if(!user||!Number.isSafeInteger(Number(user.id)))throw Error('Не удалось определить ученика');
+ return dailyStudent_(String(user.id));
+}
+function dailyHistory_(issues,userId){
+ var seen={};
+ issues.forEach(function(r){
+   if(String(r[1])!==String(userId))return;
+   var id=String(r[6]||'');
+   if(id&&(!seen[id]||String(r[0])>seen[id]))seen[id]=String(r[0]);
+ });
+ return seen;
+}
+function dailyErrorWeights_(book,student){
+ var w={};
+ function add(label,errors){
+   if(!label||errors<=0)return;
+   var norm=dailyFold_(label);
+   w[norm]=(w[norm]||0)+Math.min(errors,5);
+ }
+ var sheet=book.getSheetByName('Тренажёры — навыки');
+ if(sheet&&sheet.getLastRow()>1){
+   var v=sheet.getRange(2,1,Math.min(sheet.getLastRow()-1,5000),13).getDisplayValues();
+   v.forEach(function(r){if(String(r[2])===student.id)add(r[7],Number(r[9]));});
+ }
+ sheet=book.getSheetByName('Навыки — история');
+ if(sheet&&sheet.getLastRow()>1){
+   var rows=sheet.getRange(2,1,Math.min(sheet.getLastRow()-1,500),10).getDisplayValues();
+   rows.forEach(function(r){if(String(r[1])===student.name)add(r[4],Number(r[5]));});
+ }
+ return w;
+}
+function dailyWeight_(q,weights){
+ var score=0;
+ (q.tags||[]).forEach(function(tag){
+   var normalized=dailyFold_(tag);
+   Object.keys(weights).forEach(function(k){
+     if((k===normalized||(normalized.length>=7&&k.indexOf(normalized)>=0)||
+       (k.length>=9&&normalized.indexOf(k)>=0)))score+=Math.min(weights[k],7);
+   });
+ });
+ if(q.full){
+   var form=dailyFold_(q.full);
+   Object.keys(weights).forEach(function(k){
+     if(k.indexOf('ошибочное слово')>=0&&k.indexOf(form)>=0)score+=18;
+   });
+ }
+ return Math.min(score,90);
+}
+function dailyRandomKey_(seed,id){
+ var s=seed+'|'+id,h=2166136261;
+ for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}
+ return (h>>>0)/4294967295;
+}
+function dailyChoose_(pool,count,seen,weights,seed,usedRules){
+ var copy=pool.slice();
+ copy.sort(function(a,b){
+   // Сначала ошибки, затем ещё не выдававшееся, после исчерпания — давнее.
+   var wa=dailyWeight_(a,weights),wb=dailyWeight_(b,weights);
+   if(wa!==wb)return wb-wa;
+   var sa=seen[a.id]||'',sb=seen[b.id]||'';
+   if(!sa&&sb)return -1;if(sa&&!sb)return 1;
+   if(sa!==sb)return sa.localeCompare(sb);
+   return dailyRandomKey_(seed,a.id)-dailyRandomKey_(seed,b.id);
+ });
+ var found=[];
+ copy.forEach(function(q){
+   if(found.length>=count)return;
+   var rule=q.tags&&q.tags.length>1?q.tags[1]:q.rule||q.id;
+   if(usedRules&&usedRules[rule])return;
+   found.push(q);
+   if(usedRules)usedRules[rule]=true;
+ });
+ return found;
+}
+function dailySource_(section){
+ return {text:'26',norm:'4/7',orth:'9–12',punct:'21',vocab:'словарь'}[section]||'';
+}
+function dailyRows_(){
+ var sheet=dailyBook_().getSheetByName(DAILY_ISSUES_);
+ if(!sheet)throw Error('Не найден лист '+DAILY_ISSUES_);
+ return {sheet:sheet,rows:sheet.getLastRow()>1?sheet.getRange(2,1,sheet.getLastRow()-1,14).getDisplayValues():[]};
+}
+function dailyIssue_(student,day){
+ var lock=LockService.getScriptLock();
+ if(!lock.tryLock(20000))throw Error('Система занята: повтори открытие через несколько секунд');
+ try{
+   var book=dailyBook_(),bank=dailyBank_(),idx=dailyIndex_(bank),previous=dailyRows_(),testId='D'+day.replace(/-/g,'')+'-'+student.id;
+   var existing=previous.rows.filter(function(r){return String(r[1])===student.id&&String(r[3])===testId;});
+   if(existing.length){
+     var old=existing.map(function(r){return {section:r[4],task:idx[r[6]]};}).filter(function(x){return x.task;});
+     if(old.length) return {testId:testId,date:day,items:old};
+   }
+   var seen=dailyHistory_(previous.rows,student.id),weights=dailyErrorWeights_(book,student);
+   var seq=[],salt=testId;
+   [['text',1],['norm',1],['orth',10],['punct',1],['vocab',10]].forEach(function(item){
+     var section=item[0],cnt=item[1],pool=bank.sections[section],choice=dailyChoose_(pool,cnt,seen,weights,salt+'|'+section,section==='orth'?{}:null);
+     if(choice.length!==cnt)throw Error('Не хватает заданий в разделе '+section);
+     choice.forEach(function(q){seq.push({section:section,task:q});});
+   });
+   var now=dailyTime_(),rows=seq.map(function(x){
+     var q=x.task;
+     return [day,student.id,student.name,testId,x.section,dailySource_(x.section),q.id,
+       (q.tags||[])[0]||q.rule||'',dailyWeight_(q,weights)>0?'По личным ошибкам':'Закрепление',
+       now,'Выдано','bank-1','Да',''];
+   });
+   var start=previous.sheet.getLastRow()+1;
+   if(start+rows.length-1>previous.sheet.getMaxRows())throw Error('Закончились строки листа выдач');
+   previous.sheet.getRange(start,1,rows.length,14).setValues(rows);
+   SpreadsheetApp.flush();
+   return {testId:testId,date:day,items:seq};
+ }finally{lock.releaseLock();}
+}
+function dailyBrowserItems_(seq){
+ return seq.items.map(function(x){
+   var q=x.task;
+   // Убираем происхождение, причину выбора, имя ребёнка, историю ошибок.
+   return {id:q.id,section:x.section,number:q.number,prompt:q.prompt||'Вставь пропущенную букву.',
+      lines:q.lines||null,choices:q.choices||null,masked:q.masked||null,
+      answer:q.answer,answers:q.answers||null,explanation:q.explanation||null};
+ });
+}
+function dailyJsonp_(cb,data){
+ var callback=/^[a-zA-Z_$][\w$]{0,60}$/.test(String(cb||''))?cb:'__dailyResult';
+ var text=callback+'('+JSON.stringify(data).replace(/<\/script/gi,'<\\/script')+');';
+ return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JAVASCRIPT);
+}
+/** Вызывать из существующего doGet(e): if(e.parameter.daily==='1')return dailyHttp_(e); */
+function dailyHttp_(e){
+ var p=e&&e.parameter||{};
+ try{
+   if(p.daily!=='1'||p.action!=='issue')throw Error('Неизвестное действие');
+   var student=dailyVerifiedInit_(p.initData);
+   var issued=dailyIssue_(student,dailyNow_());
+   return dailyJsonp_(p.callback,{ok:true,testId:issued.testId,date:issued.date,
+     items:dailyBrowserItems_(issued)});
+ }catch(err){
+   console.error('DAILY_ISSUE '+String(err));
+   return dailyJsonp_(p.callback,{ok:false,error:String(err.message||err)});
+ }
+}
+function dailyApi_(method,args){
+ var r=UrlFetchApp.fetch('https://api.telegram.org/bot'+dailyToken_()+'/'+method,{
+   method:'post',contentType:'application/json',payload:JSON.stringify(args),muteHttpExceptions:true
+ });
+ if(r.getResponseCode()!==200)throw Error('Telegram '+method+' HTTP '+r.getResponseCode()+': '+r.getContentText().slice(0,150));
+}
+function dailyWebUrl_(){
+ var endpoint=dailyProp_('DAILY_EXEC_URL');
+ if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(endpoint))
+   throw Error('В Script Properties установи DAILY_EXEC_URL: рабочий URL /exec');
+ return DAILY_APP_+'?api='+encodeURIComponent(endpoint);
+}
+function dailyShowButton_(chatId){
+ dailyApi_('sendMessage',{chat_id:chatId,text:'🧩 Твой личный тест дня: 5 разделов по результатам предыдущих работ. Открой кнопкой ниже. Снова зайти сегодня можно без смены заданий.',
+   reply_markup:{keyboard:[[{text:'🧩 Открыть тест дня',web_app:{url:dailyWebUrl_()}}]],resize_keyboard:true,one_time_keyboard:true}});
+}
+function dailySubmit_(message,p){
+ var student=dailyStudent_(message.from.id);
+ if(!/^D\d{8}-\d{5,15}$/.test(String(p.testId||'')))throw Error('Неверный ID теста');
+ if(!/^[\w-]{8,90}$/.test(String(p.attemptId||'')))throw Error('Неверный ID попытки');
+ if(!Array.isArray(p.answers)||p.answers.length>40)throw Error('Некорректное число ответов');
+ var lock=LockService.getScriptLock();
+ if(!lock.tryLock(20000))throw Error('Отправка занята, повтори позже');
+ try{
+   var book=dailyBook_(),sheet=book.getSheetByName(DAILY_ANSWERS_),issues=dailyRows_().rows;
+   if(!sheet)throw Error('Не найден лист '+DAILY_ANSWERS_);
+   var rows=issues.filter(function(r){return String(r[1])===student.id&&String(r[3])===p.testId;});
+   if(!rows.length)throw Error('Не найден выданный ученику тест');
+   var seenAnswers={},anyFilled=false;
+   p.answers.forEach(function(a){
+     if(!a||typeof a.id!=='string'||typeof a.value!=='string'||a.value.length>120||seenAnswers[a.id])
+       throw Error('Некорректный ответ');
+     seenAnswers[a.id]=a.value;anyFilled=true;
+   });
+   if(!anyFilled)throw Error('Нет ответов');
+   var bank=dailyBank_(),index=dailyIndex_(bank),sheetRows=sheet.getLastRow()>1?sheet.getRange(2,1,sheet.getLastRow()-1,14).getDisplayValues():[];
+   var dup=sheetRows.filter(function(r){return String(r[1])===student.id&&String(r[2])===p.testId&&String(r[3])===p.attemptId;});
+   if(dup.length)return {repeat:true,correct:dup.reduce(function(s,r){return s+Number(r[8]||0)},0),total:dup.length};
+   var asked=rows.map(function(r){return {section:r[4],id:r[6],q:index[r[6]]};});
+   if(asked.some(function(x){return !x.q}))throw Error('Задание отсутствует в актуальной базе');
+   var now=dailyTime_(),correct=0;
+   var writes=asked.map(function(x){
+     var v=dailySafeString_(seenAnswers[x.id]||'',120),ok=dailyEqual_(x.q,v)?1:0;
+     correct+=ok;
+     return [now,student.id,p.testId,p.attemptId,x.section,x.id,v,String(x.q.answer),ok,ok,
+       'Проверка ключом банка','Telegram Mini App','bank-1',now];
+   });
+   if(sheet.getLastRow()+writes.length>sheet.getMaxRows())throw Error('Закончились строки листа ответов');
+   sheet.getRange(sheet.getLastRow()+1,1,writes.length,14).setValues(writes);
+   SpreadsheetApp.flush();
+   return {repeat:false,correct:correct,total:asked.length};
+ }finally{lock.releaseLock();}
+}
+/**
+ * Вызов из QuizBot.gs внутри doPost после проверки webhook key:
+ * if(dailyHandleUpdate_(incoming)) return ContentService.createTextOutput('OK');
+ * Не перехватывает другие игровые результаты.
+ */
+function dailyHandleUpdate_(update){
+ var m=update&&update.message;if(!m)return false;
+ if(m.web_app_data&&m.web_app_data.data){
+   var p;try{p=JSON.parse(m.web_app_data.data)}catch(_){return false;}
+   if(!p||p.type!=='daily_result')return false;
+   var summary=dailySubmit_(m,p);
+   dailyApi_('sendMessage',{chat_id:m.chat.id,text:'🧩 Тест сохранён: '+summary.correct+' / '+summary.total+
+    (summary.repeat?' (эта попытка уже была записана)':'')+'. Результаты по разделам доступны учителю.'});
+   return true;
+ }
+ if(m.chat&&m.chat.type==='private'&&/^\/(?:daily(?:@\w+)?|start(?:@\w+)?\s+daily)\s*$/i.test(String(m.text||''))){
+   dailyShowButton_(m.chat.id);return true;
+ }
+ return false;
+}
+function dailyChannelPost_(){
+ var channel=dailyProp_('DAILY_CHANNEL_ID');
+ if(!channel)throw Error('Установи DAILY_CHANNEL_ID в Script Properties');
+ dailyApi_('sendMessage',{chat_id:channel,text:'🧩 Тест дня — 11 «К»\nСегодня у каждого свой вариант по прежним ошибкам: текст, нормы, орфография, пунктуация и 10 словарных слов.',
+  reply_markup:{inline_keyboard:[[{text:'Открыть мой тест',url:'https://t.me/russian11_island_bot?start=daily'}]]}});
+}
+function dailyInstallSchedule_(){
+ var name='dailyChannelPost_';
+ if(ScriptApp.getProjectTriggers().some(function(t){return t.getHandlerFunction()===name;}))
+   throw Error('Триггер уже существует');
+ ScriptApp.newTrigger(name).timeBased().atHour(18).nearMinute(0).everyDays(1).inTimezone('Europe/Moscow').create();
+ console.log('Приглашение в канал: ежедневно около 18:00 МСК');
+}
+function dailyRemoveSchedule_(){
+ ScriptApp.getProjectTriggers().filter(function(t){return t.getHandlerFunction()==='dailyChannelPost_';})
+ .forEach(function(t){ScriptApp.deleteTrigger(t);});
+}
+function dailyHealth_(){
+ var book=dailyBook_();
+ console.log('Лист выдач: '+Boolean(book.getSheetByName(DAILY_ISSUES_)));
+ console.log('Лист ответов: '+Boolean(book.getSheetByName(DAILY_ANSWERS_)));
+ console.log('Банк: '+dailyBank_().sections.orth.length+' орфографических словоформ');
+ console.log('Настроен Telegram-токен: '+Boolean(dailyProp_('DAILY_BOT_TOKEN')));
+ console.log('Настроен URL Web App: '+Boolean(dailyProp_('DAILY_EXEC_URL')));
+ console.log('Триггеры рассылки: '+ScriptApp.getProjectTriggers().filter(function(t){return t.getHandlerFunction()==='dailyChannelPost_';}).length);
+}
