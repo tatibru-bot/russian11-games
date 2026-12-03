@@ -57,26 +57,17 @@ function dailyStudent_(userId){
  if(!row)throw Error('Личный тест доступен зарегистрированным ученикам 11К');
  return {id:String(userId),name:row[1]};
 }
-function dailyVerifiedInit_(initData){
- var parts=String(initData||'').split('&').filter(Boolean),p={};
- parts.forEach(function(part){
-   var i=part.indexOf('='),k=decodeURIComponent((i<0?part:part.slice(0,i)).replace(/\+/g,' '));
-   var v=decodeURIComponent((i<0?'':part.slice(i+1)).replace(/\+/g,' '));p[k]=v;
- });
- if(!/^[a-f0-9]{64}$/i.test(p.hash||''))throw Error('Нет Telegram-подписи');
- var hash=p.hash;delete p.hash;
- var t=Number(p.auth_date),now=Math.floor(Date.now()/1000);
- if(!t||t>now+60||now-t>3600)throw Error('Срок Telegram-подписи истёк — открой тест из бота снова');
- var message=Object.keys(p).sort().map(function(k){return k+'='+p[k];}).join('\n');
- var secret=Utilities.computeHmacSha256Signature(dailyToken_(),'WebAppData');
- var signature=Utilities.computeHmacSha256Signature(message,secret).map(function(b){
-   return ('0'+(b&255).toString(16)).slice(-2);
- }).join('');
- var mismatch=0;for(var i=0;i<64;i++)mismatch|=signature.charCodeAt(i)^hash.toLowerCase().charCodeAt(i);
- if(mismatch)throw Error('Неверная Telegram-подпись');
- var user=JSON.parse(p.user||'null');
- if(!user||!Number.isSafeInteger(Number(user.id)))throw Error('Не удалось определить ученика');
- return dailyStudent_(String(user.id));
+/**
+ * Кнопка Telegram Reply Keyboard поддерживает sendData, но НЕ предоставляет
+ * подписанного initData. Поэтому выдаём личный случайный тикет только в
+ * приватном чате бота и храним привязку в серверном CacheService (2 часа).
+ * Пересылать ссылку другим нельзя: тикет является временным ключом доступа.
+ */
+function dailySession_(ticket){
+ if(!/^[0-9a-f-]{36}$/i.test(String(ticket||'')))throw Error('Открой личную кнопку в боте');
+ var id=CacheService.getScriptCache().get('DAILY_TICKET_'+ticket);
+ if(!id)throw Error('Срок действия кнопки истёк — открой /daily в боте ещё раз');
+ return dailyStudent_(id);
 }
 function dailyHistory_(issues,userId){
  var seen={};
@@ -133,9 +124,10 @@ function dailyChoose_(pool,count,seen,weights,seed,usedRules){
  copy.sort(function(a,b){
    // Сначала ошибки, затем ещё не выдававшееся, после исчерпания — давнее.
    var wa=dailyWeight_(a,weights),wb=dailyWeight_(b,weights);
-   if(wa!==wb)return wb-wa;
    var sa=seen[a.id]||'',sb=seen[b.id]||'';
+   // Не показывать вчерашний номер снова, пока существуют невыданные.
    if(!sa&&sb)return -1;if(sa&&!sb)return 1;
+   if(wa!==wb)return wb-wa;
    if(sa!==sb)return sa.localeCompare(sb);
    return dailyRandomKey_(seed,a.id)-dailyRandomKey_(seed,b.id);
  });
@@ -206,7 +198,7 @@ function dailyHttp_(e){
  var p=e&&e.parameter||{};
  try{
    if(p.daily!=='1'||p.action!=='issue')throw Error('Неизвестное действие');
-   var student=dailyVerifiedInit_(p.initData);
+   var student=dailySession_(p.ticket);
    var issued=dailyIssue_(student,dailyNow_());
    return dailyJsonp_(p.callback,{ok:true,testId:issued.testId,date:issued.date,
      items:dailyBrowserItems_(issued)});
@@ -227,9 +219,12 @@ function dailyWebUrl_(){
    throw Error('В Script Properties установи DAILY_EXEC_URL: рабочий URL /exec');
  return DAILY_APP_+'?api='+encodeURIComponent(endpoint);
 }
-function dailyShowButton_(chatId){
- dailyApi_('sendMessage',{chat_id:chatId,text:'🧩 Твой личный тест дня: 5 разделов по результатам предыдущих работ. Открой кнопкой ниже. Снова зайти сегодня можно без смены заданий.',
-   reply_markup:{keyboard:[[{text:'🧩 Открыть тест дня',web_app:{url:dailyWebUrl_()}}]],resize_keyboard:true,one_time_keyboard:true}});
+function dailyShowButton_(chatId,userId){
+ dailyStudent_(userId); // Не выдаём тест гостям и случайным подписчикам.
+ var ticket=Utilities.getUuid();
+ CacheService.getScriptCache().put('DAILY_TICKET_'+ticket,String(userId),7200);
+ dailyApi_('sendMessage',{chat_id:chatId,text:'🧩 Твой личный тест дня: 5 разделов по результатам предыдущих работ. Открой кнопку ниже. Не пересылай личную ссылку другим.',
+   reply_markup:{keyboard:[[{text:'🧩 Открыть тест дня',web_app:{url:dailyWebUrl_()+'&ticket='+ticket}}]],resize_keyboard:true,one_time_keyboard:true}});
 }
 function dailySubmit_(message,p){
  var student=dailyStudent_(message.from.id);
@@ -284,7 +279,7 @@ function dailyHandleUpdate_(update){
    return true;
  }
  if(m.chat&&m.chat.type==='private'&&/^\/(?:daily(?:@\w+)?|start(?:@\w+)?\s+daily)\s*$/i.test(String(m.text||''))){
-   dailyShowButton_(m.chat.id);return true;
+   dailyShowButton_(m.chat.id,m.from.id);return true;
  }
  return false;
 }
