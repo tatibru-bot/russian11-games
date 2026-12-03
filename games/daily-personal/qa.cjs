@@ -101,4 +101,57 @@ assert.equal(next.items.length,23);
 assert.notEqual(next.items.map(x=>x.task.id).join('|'),first.items.map(x=>x.task.id).join('|'));
 assert.equal(issueSheet.rows.length,46);
 
+
+/* Five equally weighted sections, no penalty for a missed day. */
+assert.equal(saved.grade5,5,'all five sections passed = 5 / 5');
+assert.equal(context.dailyScoreText_(4.34),'4,3');
+assert.equal(context.dailyScoreText_(3.95),'4');
+const testRows=answerSheet.rows.map(r=>r.slice());
+for(let k=0;k<10;k++){
+  const row=testRows.filter(r=>r[4]==='orth')[k];
+  row[8]=0; // ten wrong orthography words = one section point, not 10/23 of score
+}
+assert.equal(context.dailyGrade5_(testRows),4,'orthography gives 1 of five section points');
+assert.equal(context.dailyGrade5_(testRows.slice(1)),null,'incomplete test not graded');
+const one=context.dailyJournalAggregate_(answerSheet.rows);
+assert.equal(one[student.id].count,1);
+assert.equal(one[student.id].sum,5);
+/* Re-delivery of a different attempt for the SAME DATE is not a second completed day. */
+const secondAttempt={...sent,attemptId:'mock-attempt-654321',answers:a.map(q=>({id:q.id,value:'x'}))};
+context.dailySubmit_(msg,secondAttempt);
+const afterExtra=context.dailyJournalAggregate_(answerSheet.rows);
+assert.equal(afterExtra[student.id].count,1,'same date must count once');
+assert.equal(afterExtra[student.id].sum,5,'best score for the date retained');
+/* An issued but unfinished NEXT DAY has no entry in 'answers' and is not marked 0. */
+assert.equal(context.dailyJournalAggregate_(answerSheet.rows)[student.id].count,1);
+const dayTwo=context.dailySubmit_(msg,{...sent,testId:next.testId,attemptId:'mock-attempt-nextday',answers:next.items.map(x=>({id:x.task.id,value:String(x.task.answer)}))});
+assert.equal(dayTwo.grade5,5);
+const afterTwo=context.dailyJournalAggregate_(answerSheet.rows);
+assert.equal(afterTwo[student.id].count,2);
+assert.equal(afterTwo[student.id].sum,10);
+/* Explicit journal sync is limited to a dedicated target column; no other sheet touched. */
+const fakeNames=Array.from({length:13},(_,i)=>i?'QA Pupil '+(i+1):student.name);
+const journalValues=Array.from({length:13},()=>['—']);
+context.dailyStudents_=()=>fakeNames.map((n,i)=>[String(i+1),n,'',i?String(123456789+i):student.id,'','Активен','']);
+context.dailyJournalId_=()=>('mock-journal-id');
+context.SpreadsheetApp.openById=(id)=>{
+ assert.equal(id,'mock-journal-id');
+ return {getSheetByName:(name)=>{
+  assert.equal(name,'Русский язык ');
+  return {getRange:(range)=>{
+    if(range==='V26')return {getDisplayValue:()=>('Ежедневные тесты на ошибки')};
+    if(range==='A27:A39')return {getDisplayValues:()=>fakeNames.map(x=>[x])};
+    if(range==='V27:V39')return {
+      getDisplayValues:()=>journalValues,
+      setValues:(rows)=>rows.forEach((v,i)=>{journalValues[i]=v})
+    };
+    throw Error('Unexpected journal access '+range);
+  }};
+ }};
+};
+context.dailySyncJournal_();
+assert.equal(journalValues[0][0],'5 (2)');
+assert.equal(journalValues[1][0],'—');
+assert.equal(journalValues[12][0],'—');
+
 console.log('DAILY QA PASS '+JSON.stringify(Object.fromEntries(Object.entries(limit).map(([k])=>[k,bank.sections[k].length]))));
