@@ -139,9 +139,9 @@ context.SpreadsheetApp.openById=(id)=>{
  return {getSheetByName:(name)=>{
   assert.equal(name,'Русский язык ');
   return {getRange:(range)=>{
-    if(range==='V26')return {getDisplayValue:()=>('Ежедневные тесты на ошибки')};
+    if(range==='W26')return {getDisplayValue:()=>('Ежедневные тесты на ошибки')};
     if(range==='A27:A39')return {getDisplayValues:()=>fakeNames.map(x=>[x])};
-    if(range==='V27:V39')return {
+    if(range==='W27:W39')return {
       getDisplayValues:()=>journalValues,
       setValues:(rows)=>rows.forEach((v,i)=>{journalValues[i]=v})
     };
