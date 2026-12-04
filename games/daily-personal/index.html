@@ -29,7 +29,7 @@ button{font:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outl
 .btn{border:1px solid #c7d6ea;background:white;border-radius:11px;color:#254365;padding:11px 16px;font-weight:770;min-height:43px}
 .btn.main{background:var(--blue);color:#fff;border-color:var(--blue)}
 .btn:disabled{opacity:.4;cursor:not-allowed}
-.status{border-radius:13px;border:1px solid #d7e2f2;background:#edf4fd;padding:16px 17px;margin:14px 0;line-height:1.5;font-size:14px}
+.status{border-radius:13px;border:1px solid #d7e2f2;background:#edf4fd;padding:16px 17px;margin:14px 0;line-height:1.5;font-size:14px}.confirm{background:#fff9ee;border:1px solid #e7c990;border-radius:14px;padding:19px 20px;margin:14px 0;line-height:1.55}.confirm h3{margin:0 0 7px;font-size:18px}.confirm p{margin:0 0 12px}.confirm-actions{display:flex;flex-wrap:wrap;gap:9px}.confirm-actions button{min-height:43px}
 .bad{background:#fff2f1;border-color:#f2ccc9;color:#8c332a}
 .hidden{display:none!important}.result{background:#fff;border:1px solid var(--line);border-radius:19px;padding:20px;margin-top:14px}
 .result h2{margin:0 0 12px}.review{padding:11px 0;border-top:1px solid #e8edf4;font-size:14px;line-height:1.55}
@@ -46,8 +46,9 @@ footer{color:var(--muted);font-size:12px;line-height:1.5;margin:15px 4px}
 <div class="panel" id="task"></div>
 <div class="controls">
 <button class="btn" id="prev">← Назад</button><button class="btn" id="next">Дальше →</button>
-<button class="btn main" id="finish">Проверить всё</button>
+<button class="btn main" id="finish">Завершить и проверить</button>
 </div>
+<div id="confirm" class="confirm hidden" role="group" aria-label="Подтверждение завершения теста"></div>
 <div id="review" class="result hidden"></div></div>
 <footer>Задания подбираются из изученных материалов. Ответы сохраняются в системе бота после передачи и подтверждения записи. При закрытии окна незавершённые ответы остаются на этом устройстве.</footer></main>
 <script>
@@ -92,6 +93,7 @@ function recordInput(){
 }
 function showSection(){
  recordInput();
+ $('confirm').classList.add('hidden');
  let section=sections[pos],list=data.items.filter(x=>x.section===section);
  let html='<div class="eyebrow">Раздел '+(pos+1)+' из 5</div><h2>'+titles[pos]+'</h2>';
  const lead=(section==='orth'||section==='vocab')?'Вставьте одну пропущенную букву в каждом слове.':'Запишите ответ к заданию.';
@@ -112,7 +114,7 @@ function showSection(){
  $('tabs').innerHTML=sections.map((s,i)=>'<button class="tab '+(i===pos?'active':'')+'" data-tab="'+i+'">'+(i+1)+'. '+titles[i]+'</button>').join('');
  $('prev').disabled=pos===0;
  $('next').disabled=pos===4;
- $('finish').textContent=done?'Показать результат':'Проверить всё';
+ $('finish').textContent=done?'Показать результат':'Завершить и проверить';
  $('task').querySelectorAll('input').forEach(input=>{
    if(done){input.disabled=true;return;}
    input.addEventListener('input',()=>{answers[input.dataset.answer]=input.value;save()});
@@ -145,6 +147,41 @@ function load(){
  tag.src=url+'?daily=1&action=issue&callback='+encodeURIComponent(cb)+'&ticket='+encodeURIComponent(ticket);
  document.head.appendChild(tag);
 }
+function confirmFinish(){
+  // Проверка не должна завершать тест одним случайным нажатием.
+  recordInput();
+  const missing=data.items.filter(q=>!String(answers[q.id]||'').trim());
+  const filled=data.items.length-missing.length;
+  const box=$('confirm');
+  let message='<h3>Завершить тест?</h3>';
+  if(missing.length){
+    message+='<p>Ты ответил(а) на <strong>'+filled+' из '+data.items.length+'</strong> заданий. '+
+      'Пропущено <strong>'+missing.length+'</strong>. Незаполненные ответы будут считаться ошибками.</p>';
+  }else{
+    message+='<p>Все <strong>'+data.items.length+'</strong> ответов заполнены. Проверь их перед завершением.</p>';
+  }
+  message+='<p><strong>После подтверждения откроются правильные ответы и изменить свою попытку будет нельзя.</strong> '+
+    'Результат в журнал не попадёт, пока ты отдельно не нажмёшь «Сохранить результат в Telegram».</p>';
+  message+='<div class="confirm-actions">'+
+    '<button class="btn" type="button" id="keepSolving">↩ Продолжить решать</button>';
+  if(filled>0){
+    message+='<button class="btn main" type="button" id="confirmSubmit">Да, завершить и проверить</button>';
+  }
+  message+='</div>';
+  box.innerHTML=message;box.classList.remove('hidden');
+  box.querySelector('#keepSolving').onclick=()=>{
+    // Вернуть ученика к первому пропущенному ответу, либо к текущему разделу.
+    if(missing.length){
+      const first=missing[0];
+      const i=sections.indexOf(first.section);
+      if(i>=0)pos=i;
+    }
+    showSection();
+  };
+  const ok=box.querySelector('#confirmSubmit');
+  if(ok)ok.onclick=()=>{box.classList.add('hidden');showReview();};
+  box.scrollIntoView({behavior:'smooth',block:'center'});
+}
 function showReview(){
  recordInput();done=true;showSection();
  const all=data.items;
@@ -160,7 +197,7 @@ function showReview(){
  if(!attemptId)attemptId='daily-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
  const state={answers,attemptId,sent:sentOnce,correct:right,total:all.length,at:new Date().toISOString()};
  const isSaved=write(data.testId+':final',state);
- html='<p><strong>Верно '+right+' из '+all.length+'.</strong> '+(isSaved?'Твой результат сохранён на устройстве.':'Не удалось сохранить локальную копию.')+'</p>'+html;
+ html='<p><strong>Верно '+right+' из '+all.length+'.</strong> '+(isSaved?'Твой результат сохранён на устройстве.':'Не удалось сохранить локальную копию.')+' <strong>В журнал он ещё не передан.</strong></p>'+html;
  html+='<p><button class="btn main" id="sendResult">📩 '+(sentOnce?'Повторить отправку':'Сохранить результат в Telegram')+'</button></p>';
  html+='<p style="font-size:13px;color:#61738d">После передачи бот должен подтвердить запись. Если сообщения нет, попробуй отправить тот же результат снова — ID попытки сохранён.</p>';
  $('review').innerHTML=html;$('review').classList.remove('hidden');
@@ -183,7 +220,7 @@ function send(){
 }
 $('prev').onclick=()=>{recordInput();pos=Math.max(pos-1,0);showSection()};
 $('next').onclick=()=>{recordInput();pos=Math.min(pos+1,4);showSection()};
-$('finish').onclick=()=>{showReview()};
+$('finish').onclick=()=>{if(done)showReview();else confirmFinish();};
 $('tabs').onclick=ev=>{const t=ev.target.closest('[data-tab]');if(t){recordInput();pos=+t.dataset.tab;showSection();}};
 load();
 })();
