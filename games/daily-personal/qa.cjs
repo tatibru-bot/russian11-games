@@ -25,6 +25,12 @@ for(const [k,count] of Object.entries(limit)){
 }
 assert.equal(new Set(all).size,all.length,'all task ids must be unique');
 assert(!page.includes('Почему выбрано')&&!page.includes('Запасная подборка'),'no teacher notes in student page');
+assert(page.includes('function confirmFinish()'),'review requires a two-step confirmation');
+assert(page.includes('id="keepSolving"'),'must allow a return to answering');
+assert(page.includes('id="confirmSubmit"'),'completion requires explicit confirmation');
+assert(page.includes("if(done)showReview();else confirmFinish();"),'finish button must not immediately grade');
+assert(page.includes('Незаполненные ответы будут считаться ошибками'),'warn on incomplete answers');
+
 assert(page.includes("ticket")&&!page.includes('initData='+encodeURIComponent('auth')),'session token based access');
 assert(page.includes("sendData(message)"),'submit to Telegram via keyboard');
 assert(page.includes("r11:daily:personal:"),'local draft and report storage');
