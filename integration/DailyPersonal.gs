@@ -306,7 +306,7 @@ function dailyJournalAggregate_(rows){
 }
 function dailyJournalId_(){return dailyProp_('DAILY_JOURNAL_ID');}
 /**
- * Меняем исключительно V27:V39 листа 'Русский язык ' Журнала 11К.
+ * Меняем исключительно W27:W39 листа 'Русский язык ' Журнала 11К.
  * Никаких изменений в остальных предметах, вкладках и оценках.
  */
 function dailySyncJournal_(){
@@ -317,8 +317,8 @@ function dailySyncJournal_(){
  try{
    var journal=SpreadsheetApp.openById(id).getSheetByName('Русский язык ');
    if(!journal)throw Error('Не найден лист «Русский язык » с пробелом в конце');
-   if(String(journal.getRange('V26').getDisplayValue())!=='Ежедневные тесты на ошибки')
-     throw Error('Неверный заголовок V26: журнал не изменён');
+   if(String(journal.getRange('W26').getDisplayValue())!=='Ежедневные тесты на ошибки')
+     throw Error('Неверный заголовок W26: журнал не изменён');
    var byName={};
    dailyStudents_().filter(function(r){
      return r[5]==='Активен'&&Number(r[0])>=1&&Number(r[0])<=13;
@@ -333,7 +333,7 @@ function dailySyncJournal_(){
      var stats=summary[uid];
      return [stats?dailyScoreText_(stats.sum/stats.count)+' ('+stats.count+')':'—'];
    });
-   var area=journal.getRange('V27:V39'),old=area.getDisplayValues();
+   var area=journal.getRange('W27:W39'),old=area.getDisplayValues();
    var changed=vals.some(function(row,i){return row[0]!==String(old[i][0]||'');});
    if(changed){area.setValues(vals);SpreadsheetApp.flush();}
    console.log('DAILY_JOURNAL synced changed='+changed);
