@@ -57,13 +57,15 @@ button:disabled{opacity:.48;cursor:default}
 @media(min-width:650px){.app{padding-left:20px;padding-right:20px}.choices{grid-auto-rows:minmax(58px,auto)}.choice{min-height:58px}}
 </style>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="https://tatibru-bot.github.io/russian11-games/integration/delivery-queue.js"></script>
+<script src="https://tatibru-bot.github.io/russian11-games/integration/delivery-queue.js?v=20261214-menu"></script>
+<style id="r11-mobile-clearance">@media(max-width:900px){.app{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))!important;scroll-padding-bottom:32px;}}
+.r11-start{flex:1;min-height:0;overflow:auto;padding:20px 12px;display:flex;flex-direction:column;gap:12px;justify-content:safe center}.r11-start h1,.r11-start p{margin:0}.r11-start button{min-height:48px;padding:12px;background:white;color:var(--ink);border:1px solid #d6deed;border-radius:12px;font-weight:750}.r11-start #r11-start-round{background:var(--blue);color:white}</style>
 </head>
 <body>
 <div class="app">
   <header class="top"><div class="title"><strong id="gameTitle">ЕГЭ № 8</strong><span>Один раунд = 15 предложений</span></div><div class="progress" id="progress">1 / 15</div></header>
   <div class="bar"><div id="bar"></div></div>
-  <main class="play" id="play">
+  <section id="r11-start" class="r11-start"><h1>ЕГЭ № 8</h1><p>15 предложений · определи тип грамматической ошибки.</p><button type="button" id="r11-start-round">Начать тренировку →</button></section><main class="play" id="play" hidden>
     <section class="question" aria-label="Предложение"><div class="hint">Определи тип грамматической ошибки</div><div class="sentence" id="sentence"></div><button class="expand" id="expand" type="button">Прочитать условие целиком</button></section>
     <section class="choicearea"><p class="label">Выбери один из пяти типов ошибок:</p><div class="choices" id="choices"></div></section>
     <footer class="controls"><button class="prev" id="prev" type="button">← Назад</button><button class="next" id="next" type="button" disabled>Далее →</button></footer>
@@ -71,7 +73,7 @@ button:disabled{opacity:.48;cursor:default}
   <section class="finish" id="finish" hidden>
     <div class="score"><div>Раунд завершён ✓</div><h2 id="scoreTitle">0 из 15</h2><p id="scoreSub"></p></div>
     <div class="review" id="review"></div>
-    <div class="finishbuttons"><button class="save" id="save" type="button">Сохранить результат в мой кабинет</button><p class="notice" id="saveStatus">Результат отправится боту после нажатия кнопки.</p><button id="again" type="button">Другие 15 предложений ↻</button></div>
+    <div class="finishbuttons"><button class="save" id="save" type="button">Сохранить результат в мой кабинет</button><p class="notice" id="saveStatus">Результат отправится боту после нажатия кнопки.</p><button id="again" type="button">Другие 15 предложений ↻</button><button id="r11-back-menu" type="button">В меню</button></div>
   </section>
 </div>
 <div class="overlay" id="overlay" hidden role="dialog" aria-modal="true" aria-label="Полный текст предложения"><div class="fulltext" id="fulltext"></div><button id="closeOverlay" type="button">Вернуться к ответу</button></div>
@@ -108,7 +110,7 @@ let cards=[],answers=[],pos=0,proposed={},attemptId="",finished=false;
 function newGame(){
  const picked=pick();cards=picked.cards;proposed=picked.remaining;pos=0;answers=Array(15).fill(null);
  attemptId=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():"ege8_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2);
- finished=false;el("finish").hidden=true;el("play").hidden=false;el("save").disabled=false;
+ finished=false;el("r11-start").hidden=true;el("finish").hidden=true;el("play").hidden=false;el("save").disabled=false;
  el("saveStatus").textContent="Результат отправится боту после нажатия кнопки.";
  render();
 }
@@ -169,7 +171,8 @@ el("again").onclick=()=>{newGame()};
 el("expand").onclick=()=>{el("fulltext").textContent=cards[pos].text;el("overlay").hidden=false};
 el("closeOverlay").onclick=()=>{el("overlay").hidden=true};
 el("gameTitle").textContent="ЕГЭ № 8 · часть "+CFG.part;
-newGame();
+function showMenu(){el("play").hidden=true;el("finish").hidden=true;el("r11-start").hidden=false;el("progress").textContent="Меню";el("bar").style.width="0%";}
+el("r11-start-round").onclick=newGame;el("r11-back-menu").onclick=showMenu;showMenu();
 })();
 </script>
 </body>
