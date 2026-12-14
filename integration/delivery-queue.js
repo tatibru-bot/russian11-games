@@ -32,24 +32,53 @@ app.sendData(data);
 return true;
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+const menuSelectors={"ege10-pristavgrad":".homeRight","ege11-cauldron":"#screen .home","ege12-celuyu-milaya":"#screen .homeFoot","ege9-roots":"#start-exam","hospital":"#start:not(.hidden) .startContent","legopunkt":"#root .welcome","morphoscope":"#app .hero","paronimoskop":"#home.active","slovar11":"#screen-menu.active","tr21-colon":".menu-wrap","tr21-comma":".menu-wrap","tr21-dash":".menu-wrap","tr22-base":"#intro:not(.hidden) .introCard","tr26-links":"#main .menu","tr8-01":"#r11-start:not([hidden])","tr8-02":"#r11-start:not([hidden])"};
+function menuHost(){
+ const game=(location.pathname.match(/\/games\/([^/]+)/)||[])[1],selector=menuSelectors[game];
+ if(!selector)return null;
+ const el=document.querySelector(selector);
+ if(!el||el.closest('[hidden],.hidden'))return null;
+ if(game==='ege9-roots')return el.closest('.menu')?.parentElement||null;
+ if(game==='ege12-celuyu-milaya')return el.parentElement;
+ if(game==='legopunkt'||game==='morphoscope')return el.parentElement;
+ return el;
+}
+let toggle=null,panel=null,observer=null;
 function mount(){
-if(document.getElementById('r11-delivery-toggle'))return;
-const b=document.createElement('button');b.id='r11-delivery-toggle';b.type='button';b.textContent='📨 Отчёты';b.style.cssText='position:fixed;right:8px;bottom:8px;z-index:2147483000;background:#273b4a;color:white;border:1px solid #fff8;border-radius:20px;padding:8px 12px;font:600 13px system-ui;box-shadow:0 3px 12px #0007;min-height:38px;cursor:pointer';
-const panel=document.createElement('section');panel.id='r11-delivery-panel';panel.style.cssText='display:none;position:fixed;right:8px;bottom:52px;width:min(350px,calc(100vw - 16px));max-height:55vh;overflow:auto;z-index:2147483000;background:#202437;color:#fff;border:1px solid #999;border-radius:12px;padding:12px;font:13px/1.5 system-ui;box-shadow:0 10px 30px #0009';
-b.addEventListener('click',()=>{open=!open;render()});
-panel.addEventListener('click',ev=>{const btn=ev.target.closest('button[data-r11]');if(!btn)return;
-const action=btn.dataset.r11,key=btn.dataset.key,item=read().find(x=>x.key===key);
-if(action==='close'){open=false;render();return}
-if(action==='send'&&item){try{sendData(item.data)}catch(err){alert(err.message||String(err))}}
-if(action==='delete'&&item&&confirm('Удалить локальную копию отчёта? Сначала проверь запись в статистике бота.')){save(read().filter(x=>x.key!==key));render()}
-});
-document.body.appendChild(b);document.body.appendChild(panel);render();
+ if(toggle)return;
+ toggle=document.createElement('button');toggle.id='r11-delivery-toggle';toggle.type='button';toggle.setAttribute('aria-controls','r11-delivery-panel');toggle.setAttribute('aria-expanded','false');
+ toggle.style.cssText='display:block;position:static;align-self:stretch;flex:0 0 auto;width:100%;max-width:100%;min-height:44px;margin:8px 0 4px;padding:8px 12px;background:#273b4a;color:white;border:1px solid #fff8;border-radius:12px;font:600 14px system-ui;box-sizing:border-box;cursor:pointer';
+ panel=document.createElement('section');panel.id='r11-delivery-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Сохранённые отчёты');panel.hidden=true;
+ panel.style.cssText='display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100vw - 32px));max-height:70vh;max-height:min(70vh,calc(100dvh - 100px));overflow:auto;z-index:2147483000;background:#202437;color:#fff;border:1px solid #999;border-radius:12px;padding:16px;font:13px/1.5 system-ui;box-sizing:border-box;box-shadow:0 10px 30px #0009';
+ toggle.addEventListener('click',()=>{if(!menuHost())return;open=!open;render();if(open)panel.querySelector('button[data-r11="close"]')?.focus()});
+ panel.addEventListener('click',ev=>{const btn=ev.target.closest('button[data-r11]');if(!btn)return;
+ const action=btn.dataset.r11,key=btn.dataset.key,item=read().find(x=>x.key===key);
+ if(action==='close'){open=false;render();toggle.focus();return}
+ if(action==='send'&&item){try{sendData(item.data)}catch(err){alert(err.message||String(err))}}
+ if(action==='delete'&&item&&confirm('Удалить локальную копию отчёта? Сначала проверь запись в статистике бота.')){save(read().filter(x=>x.key!==key));render()}
+ });
+ document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&open){open=false;render();if(toggle.isConnected)toggle.focus()}});
+ document.body.appendChild(panel);
+ observer=new MutationObserver(()=>syncMenu());
+ observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden']});
+ syncMenu();
+}
+function syncMenu(){
+ if(!toggle||!panel)return;
+ const host=menuHost();
+ if(!host){if(toggle.isConnected)toggle.remove();if(open){open=false;render()}return;}
+ if(toggle.parentElement!==host){host.appendChild(toggle);open=false;render()}
 }
 function render(){
-const panel=document.getElementById('r11-delivery-panel'),b=document.getElementById('r11-delivery-toggle');if(!panel||!b)return;
-const items=read();b.textContent='📨 Отчёты'+(items.length?' · '+items.length:'');panel.style.display=open?'block':'none';if(!open)return;
-panel.innerHTML='<strong>Сохранённые отчёты</strong> <button type="button" data-r11="close" style="float:right">✕</button><p>«Отправлено» не означает «записано». Проверь результат в боте; повторная отправка того же ID не должна создавать дубль.</p>'+
-(items.length?items.slice().reverse().map(x=>'<div style="border-top:1px solid #8885;padding:8px 0"><b>'+esc(x.gameId)+'</b> · '+esc(x.type)+'<div>'+esc(new Date(x.createdAt).toLocaleString('ru-RU'))+' · '+(x.tries?'передавали '+x.tries+' р.':'ещё не передавали')+'</div><button type="button" data-r11="send" data-key="'+esc(x.key)+'">📩 Отправить повторно</button> <button type="button" data-r11="delete" data-key="'+esc(x.key)+'">Удалить копию</button></div>').join(''):'<p>Пока нет сохранённых отправок.</p>');
+ if(!toggle||!panel)return;
+ const items=read(),label='📨 Отчёты'+(items.length?' · '+items.length:'');
+ if(toggle.textContent!==label)toggle.textContent=label;
+ const visible=!!(open&&menuHost()&&toggle.isConnected);
+ toggle.setAttribute('aria-expanded',String(visible));if(panel.hidden===visible)panel.hidden=!visible;panel.style.display=visible?'block':'none';
+ if(!visible)return;
+ panel.innerHTML='<strong>Сохранённые отчёты</strong> <button type="button" data-r11="close" style="float:right;min-height:40px">✕</button><p>«Отправлено» не означает «записано». Проверь результат в боте; повторная отправка того же ID не должна создавать дубль.</p>'+
+ (items.length?items.slice().reverse().map(x=>'<div style="border-top:1px solid #8885;padding:8px 0"><b>'+esc(x.gameId)+'</b> · '+esc(x.type)+'<div>'+esc(new Date(x.createdAt).toLocaleString('ru-RU'))+' · '+(x.tries?'передавали '+x.tries+' р.':'ещё не передавали')+'</div><button type="button" data-r11="send" data-key="'+esc(x.key)+'">📩 Отправить повторно</button> <button type="button" data-r11="delete" data-key="'+esc(x.key)+'">Удалить копию</button></div>').join(''):'<p>Пока нет сохранённых отправок.</p>');
 }
 window.R11Delivery={sendData,enqueue,getPending:read};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
